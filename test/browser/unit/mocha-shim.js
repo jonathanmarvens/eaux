@@ -16,34 +16,18 @@
  *******************************************************************************
  */
 
-const inspect = await (async () => {
-  type InspectFunction =
-    (...args: InspectFunctionArgs) => InspectFunctionReturn
+// Stands in for the `mocha` package in the browser bundle. The test files import `suite()` and `test()` from `mocha`,
+// while Mocha's browser build defines them as globals once `mocha.setup()` has run.
 
-  type InspectFunctionArgs =
-    Parameters<InspectObject>
+const suite = (...parameters) => {
+  return globalThis.suite(...parameters)
+}
 
-  type InspectFunctionReturn =
-    ReturnType<InspectObject>
-
-  type InspectObject =
-    typeof import('node:util')['inspect']
-
-  let function_: InspectFunction
-  try {
-    const module = await import('node:util')
-    function_ = module.inspect
-  } catch (error) {
-    return (() => '') as InspectFunction
-  }
-  return function_
-})()
-
-const customSymbol = (() => {
-  return Symbol.for('nodejs.util.inspect.custom')
-})()
+const test = (...parameters) => {
+  return globalThis.test(...parameters)
+}
 
 export {
-  inspect as default,
-  customSymbol,
+  suite,
+  test,
 }

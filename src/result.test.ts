@@ -186,7 +186,7 @@ suite('`Result`', () => {
   })
 
   test('`Result#isFailureAnd()`: If this is a `Success` `Result`, returns `false`', async () => {
-    const value = success(42)
+    const value = success<number, Error>(42)
     expect(value.isFailureAnd((error) => {
       return (error.message === 'Test error')
     })).to.be.false

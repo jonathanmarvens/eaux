@@ -16,18 +16,30 @@
  *******************************************************************************
  */
 
-type AssertFunction =
-  typeof import('node:assert/strict')['ok']
+// Runs the unit tests in the browser. The tests that need Node.js built-ins are left out.
 
-const assert: AssertFunction = await (async () => {
-  let function_: AssertFunction
-  try {
-    const module = await import('node:assert/strict')
-    function_ = module.ok
-  } catch (error) {
-    return (() => { }) as AssertFunction
-  }
-  return function_
+import.meta.glob(['../../../src/**/*.test.ts', '!../../../src/utilities/inspect.test.ts'], { eager: true })
+
+const resultElement = (() => {
+  return document.getElementById('result')
 })()
 
-export { assert as default }
+const failures = []
+const passes = []
+const runner = globalThis.mocha.run()
+runner.on('fail', (test, error) => {
+  failures.push({
+    message: String(error?.message ?? error),
+    title: test.fullTitle(),
+  })
+})
+runner.on('pass', (test) => {
+  passes.push(test.fullTitle())
+})
+runner.on('end', () => {
+  resultElement.textContent = JSON.stringify({
+    failures,
+    passCount: passes.length,
+    testCount: runner.total,
+  })
+})

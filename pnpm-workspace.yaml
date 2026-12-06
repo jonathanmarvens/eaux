@@ -1,0 +1,16 @@
+# esbuild (pulled in by pkgroll, tsx, and vite) carries an install script that only selects the platform binary,
+# which esbuild also resolves from an optional dependency. Denying it keeps strict dependency-build checking on for
+# every other dependency while no install script runs.
+allowBuilds:
+  esbuild: false
+
+# pkgroll's rollup-plugin-import-trace lists Vite 5 to 7 as an optional peer for its own Vite integration, which
+# pkgroll does not use. Vite 8 is here only for the browser tests.
+peerDependencyRules:
+  allowedVersions:
+    rollup-plugin-import-trace>vite: '8'
+
+# clean-pkg-json ships agent skills, which nothing here uses.
+permissions:
+  clean-pkg-json:
+    skills: false
