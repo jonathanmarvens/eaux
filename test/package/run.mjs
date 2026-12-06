@@ -16,14 +16,21 @@
  *******************************************************************************
  */
 
-// Checks the built package the way consumers load it: through its own name, so the `exports` map is what resolves
-// it. Run `pnpm build` first.
+// Checks the built package the way consumers load it: by its own name, so its `exports` map is what resolves it.
+// This is plain JavaScript run by Node.js itself, without a TypeScript loader, so Node.js's own resolution is what is
+// tested. Run `pnpm build` first.
 
 import assert from 'node:assert/strict'
+import { copyFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
+import { join } from 'node:path'
+import { mkdtemp } from 'node:fs/promises'
+import { pathToFileURL } from 'node:url'
 import { readFile } from 'node:fs/promises'
+import { rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 
-const distUrl = (() => {
+const distributionUrl = (() => {
   return new URL('../../dist/index.mjs', import.meta.url)
 })()
 
@@ -32,58 +39,117 @@ const require = (() => {
 })()
 
 const checks = [
-  ['dist has no `node:` specifiers', async () => {
-    const source = await readFile(distUrl, 'utf8')
-    assert.equal(source.includes('node:'), false)
-  }],
-  ['dist has no `await`', async () => {
-    const source = await readFile(distUrl, 'utf8')
-    assert.equal(/\bawait\b/u.test(source), false)
-  }],
-  ['`import` resolves through `exports`', async () => {
-    const eaux = await import('eaux')
-    assert.equal(typeof eaux.success, 'function')
-    assert.equal(eaux.success(1).map((value) => value + 1).unwrap(), 2)
-  }],
-  ['`require()` resolves through `exports`', async () => {
-    const eaux = require('eaux')
-    assert.equal(typeof eaux.success, 'function')
-    assert.equal(eaux.something(1).map((value) => value + 1).unwrap(), 2)
-  }],
-  ['`import` and `require()` share one module instance', async () => {
-    const imported = await import('eaux')
-    const required = require('eaux')
-    assert.equal(imported.isResult(required.success(1)), true)
-    assert.equal(required.isMaybe(imported.nothing()), true)
-  }],
-  ['invalid arguments throw `InvalidArgumentError` from the minified build', async () => {
-    const eaux = await import('eaux')
-    const cases = [
-      [() => eaux.failure(null), '`failure()`: `error` must not be `null` or `undefined`'],
-      [() => eaux.failure(undefined), '`failure()`: `error` must not be `null` or `undefined`'],
-      [() => eaux.something(1).map('f'), '`Maybe#map()`: `f` must be a function'],
-      [() => eaux.success(1).or(5), '`Result#or()`: `other` must be a `Result`'],
-    ]
-    for (const [f, message] of cases) {
-      assert.throws(f, (error) => {
-        return (error instanceof eaux.InvalidArgumentError) && (error instanceof TypeError) && (error.message === message)
-      })
-    }
-  }],
+  {
+    name: 'the build has no `node:` specifiers',
+    run: async () => {
+      const source = await readFile(distributionUrl, 'utf8')
+      assert.equal(source.includes('node:'), false)
+    },
+  },
+  {
+    name: 'the build has no `await`',
+    run: async () => {
+      const source = await readFile(distributionUrl, 'utf8')
+      assert.equal(/\bawait\b/u.test(source), false)
+    },
+  },
+  {
+    name: '`import` resolves through `exports`',
+    run: async () => {
+      const eaux = await import('eaux')
+      assert.equal(eaux.success(1).map((value) => (value + 1)).unwrap(), 2)
+    },
+  },
+  {
+    name: '`require()` resolves through `exports`',
+    run: async () => {
+      const eaux = require('eaux')
+      assert.equal(eaux.something(1).map((value) => (value + 1)).unwrap(), 2)
+    },
+  },
+  {
+    name: '`import` and `require()` share one module instance',
+    run: async () => {
+      const imported = await import('eaux')
+      const required = require('eaux')
+      assert.equal(imported, required)
+    },
+  },
+  {
+    name: 'values from another copy of the package are recognized',
+    run: async () => {
+      const copyDirectory = await mkdtemp(join(tmpdir(), 'eaux-copy-'))
+      try {
+        const copyPath = join(copyDirectory, 'index.mjs')
+        await copyFile(distributionUrl, copyPath)
+        const original = await import('eaux')
+        const copy = await import(pathToFileURL(copyPath).href)
+        assert.notEqual(original.something, copy.something)
+        assert.equal(original.isMaybe(copy.something(1)), true)
+        assert.equal(original.isResult(copy.failure('Test error')), true)
+        assert.equal(copy.isMaybe(original.nothing()), true)
+        assert.equal(original.something(1).and(copy.something(2)).unwrap(), 2)
+        assert.equal(original.success(1).andThen(() => copy.success(2)).unwrap(), 2)
+      } finally {
+        await rm(copyDirectory, { force: true, recursive: true })
+      }
+    },
+  },
+  {
+    name: 'invalid arguments throw `InvalidArgumentError` from the minified build',
+    run: async () => {
+      const eaux = await import('eaux')
+      const cases = [
+        {
+          expectedMessage: '`failure()`: `error` must not be `null` or `undefined`',
+          f: () => eaux.failure(null),
+        },
+        {
+          expectedMessage: '`failure()`: `error` must not be `null` or `undefined`',
+          f: () => eaux.failure(undefined),
+        },
+        {
+          expectedMessage: '`Maybe#map()`: `f` must be a function',
+          f: () => eaux.something(1).map('f'),
+        },
+        {
+          expectedMessage: '`Result#or()`: `other` must be a `Result`',
+          f: () => eaux.success(1).or(5),
+        },
+      ]
+      for (const { expectedMessage, f } of cases) {
+        assert.throws(f, (error) => {
+          return (
+            (error instanceof eaux.InvalidArgumentError) &&
+            (error instanceof TypeError) &&
+            (error.message === expectedMessage)
+          )
+        })
+      }
+    },
+  },
+  {
+    name: '`JSON.stringify()` uses the tagged JSON form',
+    run: async () => {
+      const eaux = await import('eaux')
+      const json = JSON.stringify([eaux.something(1), eaux.failure('Test error')])
+      assert.equal(json, '[{"type":"something","value":1},{"error":"Test error","type":"failure"}]')
+    },
+  },
 ]
 
-let failed = 0
-for (const [name, check] of checks) {
+let failureCount = 0
+for (const check of checks) {
   try {
-    await check()
-    console.log(`ok - ${name}`)
+    await check.run()
+    console.log(`ok - ${check.name}`)
   } catch (error) {
-    failed += 1
-    console.log(`not ok - ${name}`)
+    failureCount += 1
+    console.log(`not ok - ${check.name}`)
     console.log(error)
   }
 }
-console.log(`${checks.length - failed}/${checks.length} package checks passed`)
-process.exitCode = (failed === 0) ?
+console.log(`${checks.length - failureCount}/${checks.length} package checks passed`)
+process.exitCode = (failureCount === 0) ?
   0 :
   1
