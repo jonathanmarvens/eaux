@@ -16,34 +16,48 @@
  *******************************************************************************
  */
 
-const inspect = await (async () => {
-  type InspectFunction =
-    (...args: InspectFunctionArgs) => InspectFunctionReturn
+/**
+ * The options Node.js passes to a custom inspection method. Only `depth` is read; the rest are passed through.
+ */
+interface InspectOptions {
+  readonly [key: string]: unknown
+  readonly depth?: number | null
+}
 
-  type InspectFunctionArgs =
-    Parameters<InspectObject>
-
-  type InspectFunctionReturn =
-    ReturnType<InspectObject>
-
-  type InspectObject =
-    typeof import('node:util')['inspect']
-
-  let function_: InspectFunction
-  try {
-    const module = await import('node:util')
-    function_ = module.inspect
-  } catch (error) {
-    return (() => '') as InspectFunction
-  }
-  return function_
-})()
+/**
+ * The `inspect` function Node.js passes as the third argument to a custom inspection method.
+ */
+type InspectFunction =
+  (value: unknown, options?: InspectOptions) => string
 
 const customSymbol = (() => {
   return Symbol.for('nodejs.util.inspect.custom')
 })()
 
+/**
+ * Renders a contained value for a custom inspection method.
+ *
+ * Node.js passes its own `inspect` function to the method, so nothing is imported from `node:util`. Outside Node.js
+ * the method is not called by the runtime, and a direct call without `inspect` falls back to {@link String}.
+ *
+ * @param value The contained value to render.
+ * @param options The options Node.js passed to the custom inspection method.
+ * @param inspect The `inspect` function Node.js passed to the custom inspection method.
+ */
+function inspectValue(value: unknown, options: InspectOptions | undefined, inspect: InspectFunction | undefined): string {
+  if (typeof inspect !== 'function') {
+    return String(value)
+  }
+  const depth = options?.depth
+  if (typeof depth !== 'number') {
+    return inspect(value, options)
+  }
+  return inspect(value, { ...options, depth: depth - 1 })
+}
+
 export {
-  inspect as default,
   customSymbol,
+  type InspectFunction,
+  type InspectOptions,
+  inspectValue,
 }

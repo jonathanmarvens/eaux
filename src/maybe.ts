@@ -16,12 +16,14 @@
  *******************************************************************************
  */
 
-import assert from './utilities/assert'
-import { customSymbol as customNodeJsUtilInspectSymbol } from './utilities/node-js-util-inspect'
+import { customSymbol as customInspectSymbol } from './utilities/inspect'
 import ExpectationError from './error/expectation'
 import { failure } from './result'
 import ImproperUnwrapError from './error/improper-unwrap'
-import nodeJsUtilInspect from './utilities/node-js-util-inspect'
+import type { InspectFunction } from './utilities/inspect'
+import type { InspectOptions } from './utilities/inspect'
+import { inspectValue } from './utilities/inspect'
+import invariant from './utilities/invariant'
 import type Result from './result'
 import { success } from './result'
 import UnreachableCodeError from './error/unreachable-code'
@@ -91,7 +93,7 @@ Maybe{
    * @param other The {@link Maybe} to return if this is a `Something` {@link Maybe}.
    */
   public and<TOtherValue>(other: Maybe<TOtherValue>) {
-    assert(isMaybe(other))
+    invariant(isMaybe(other), '`Maybe#and()`: `other` must be a `Maybe`')
     return this._and(other)
   }
 
@@ -102,7 +104,7 @@ Maybe{
    * @param f The function to apply to the contained value.
    */
   public andThen<TOtherValue>(f: (value: TValue) => Maybe<TOtherValue>) {
-    assert(typeof f === 'function')
+    invariant(typeof f === 'function', '`Maybe#andThen()`: `f` must be a function')
     return this._andThen(f)
   }
 
@@ -113,7 +115,7 @@ Maybe{
    * @param message The message to include in the {@link ExpectationError}.
    */
   public expect(message: string) {
-    assert(typeof message === 'string')
+    invariant(typeof message === 'string', '`Maybe#expect()`: `message` must be a string')
     return this._expect(message)
   }
 
@@ -124,7 +126,7 @@ Maybe{
    * @param predicate The predicate to apply to the contained value.
    */
   public filter(predicate: (value: TValue) => boolean) {
-    assert(typeof predicate === 'function')
+    invariant(typeof predicate === 'function', '`Maybe#filter()`: `predicate` must be a function')
     return this._filter(predicate)
   }
 
@@ -145,7 +147,7 @@ Maybe{
    * @param f The function to apply to the contained value.
    */
   public inspect(f: (value: TValue) => void) {
-    assert(typeof f === 'function')
+    invariant(typeof f === 'function', '`Maybe#inspect()`: `f` must be a function')
     return this._inspect(f)
   }
 
@@ -164,7 +166,7 @@ Maybe{
    * @param predicate The predicate to apply to the contained value.
    */
   public isNothingOr(predicate: (value: TValue) => boolean) {
-    assert(typeof predicate === 'function')
+    invariant(typeof predicate === 'function', '`Maybe#isNothingOr()`: `predicate` must be a function')
     return this._isNothingOr(predicate)
   }
 
@@ -183,7 +185,7 @@ Maybe{
    * @param predicate The predicate to apply to the contained value.
    */
   public isSomethingAnd(predicate: (value: TValue) => boolean) {
-    assert(typeof predicate === 'function')
+    invariant(typeof predicate === 'function', '`Maybe#isSomethingAnd()`: `predicate` must be a function')
     return this._isSomethingAnd(predicate)
   }
 
@@ -194,7 +196,7 @@ Maybe{
    * @param f The function to apply to the contained value.
    */
   public map<TNewValue>(f: (value: TValue) => TNewValue) {
-    assert(typeof f === 'function')
+    invariant(typeof f === 'function', '`Maybe#map()`: `f` must be a function')
     return this._map(f)
   }
 
@@ -205,7 +207,7 @@ Maybe{
    * @param other The {@link Maybe} to return if this is a `Nothing` {@link Maybe}.
    */
   public or(other: Maybe<TValue>) {
-    assert(isMaybe(other))
+    invariant(isMaybe(other), '`Maybe#or()`: `other` must be a `Maybe`')
     return this._or(other)
   }
 
@@ -221,9 +223,17 @@ Maybe{
     return this._unwrap()
   }
 
-  public [customNodeJsUtilInspectSymbol]() {
+  /**
+   * Renders this {@link Maybe} for Node.js's `util.inspect()` and `console.log()`, using the `inspect` function that
+   * Node.js passes in.
+   *
+   * @param _depth The remaining depth, which is also available as {@link options}' `depth`.
+   * @param options The options Node.js is inspecting with.
+   * @param inspect The `inspect` function Node.js passes in.
+   */
+  public [customInspectSymbol](_depth?: number, options?: InspectOptions, inspect?: InspectFunction) {
     return this.#convertToString((value) => {
-      return nodeJsUtilInspect(value)
+      return inspectValue(value, options, inspect)
     })
   }
 }
@@ -315,7 +325,7 @@ class Something<TValue> extends Maybe<TValue> {
 
   protected _andThen<TOtherValue>(f: (value: TValue) => Maybe<TOtherValue>) {
     const value = f(this.#value)
-    assert(isMaybe(value))
+    invariant(isMaybe(value), '`Maybe#andThen()`: `f` must return a `Maybe`')
     return value
   }
 
@@ -324,9 +334,9 @@ class Something<TValue> extends Maybe<TValue> {
   }
 
   protected _filter(predicate: (value: TValue) => boolean) {
-    const isSatified = predicate(this.#value)
-    assert(typeof isSatified === 'boolean')
-    return isSatified ?
+    const isSatisfied = predicate(this.#value)
+    invariant(typeof isSatisfied === 'boolean', '`Maybe#filter()`: `predicate` must return a boolean')
+    return isSatisfied ?
       this :
       Nothing.make()
   }
@@ -345,9 +355,9 @@ class Something<TValue> extends Maybe<TValue> {
   }
 
   protected _isNothingOr(predicate: (value: TValue) => boolean) {
-    const isSatified = predicate(this.#value)
-    assert(typeof isSatified === 'boolean')
-    return isSatified
+    const isSatisfied = predicate(this.#value)
+    invariant(typeof isSatisfied === 'boolean', '`Maybe#isNothingOr()`: `predicate` must return a boolean')
+    return isSatisfied
   }
 
   protected _isSomething() {
@@ -355,9 +365,9 @@ class Something<TValue> extends Maybe<TValue> {
   }
 
   protected _isSomethingAnd(predicate: (value: TValue) => boolean) {
-    const isSatified = predicate(this.#value)
-    assert(typeof isSatified === 'boolean')
-    return isSatified
+    const isSatisfied = predicate(this.#value)
+    invariant(typeof isSatisfied === 'boolean', '`Maybe#isSomethingAnd()`: `predicate` must return a boolean')
+    return isSatisfied
   }
 
   protected _map<TNewValue>(f: (value: TValue) => TNewValue) {

@@ -20,6 +20,7 @@ import $packageJson from '../package.json'
 import ExpectationError from './error/expectation'
 import { failure } from './result'
 import ImproperUnwrapError from './error/improper-unwrap'
+import InvalidArgumentError from './error/invalid-argument'
 import { isMaybe } from './maybe'
 import { isResult } from './result'
 import type Maybe from './maybe'
@@ -36,6 +37,7 @@ export {
   ExpectationError,
   failure,
   ImproperUnwrapError,
+  InvalidArgumentError,
   isMaybe,
   isResult,
   type Maybe,

@@ -16,12 +16,14 @@
  *******************************************************************************
  */
 
-import assert from './utilities/assert'
-import { customSymbol as customNodeJsUtilInspectSymbol } from './utilities/node-js-util-inspect'
+import { customSymbol as customInspectSymbol } from './utilities/inspect'
 import ExpectationError from './error/expectation'
 import ImproperUnwrapError from './error/improper-unwrap'
+import type { InspectFunction } from './utilities/inspect'
+import type { InspectOptions } from './utilities/inspect'
+import { inspectValue } from './utilities/inspect'
+import invariant from './utilities/invariant'
 import type Maybe from './maybe'
-import nodeJsUtilInspect from './utilities/node-js-util-inspect'
 import { nothing } from './maybe'
 import { something } from './maybe'
 import UnreachableCodeError from './error/unreachable-code'
@@ -107,7 +109,7 @@ Result{
    * @param other The {@link Result} to return if this is a `Success` {@link Result}.
    */
   public and<TOtherValue>(other: Result<TOtherValue, TError>) {
-    assert(isResult(other))
+    invariant(isResult(other), '`Result#and()`: `other` must be a `Result`')
     return this._and(other)
   }
 
@@ -118,7 +120,7 @@ Result{
    * @param f The function to apply to the contained value.
    */
   public andThen<TOtherValue>(f: (value: TValue) => Result<TOtherValue, TError>) {
-    assert(typeof f === 'function')
+    invariant(typeof f === 'function', '`Result#andThen()`: `f` must be a function')
     return this._andThen(f)
   }
 
@@ -129,7 +131,7 @@ Result{
    * @param message The message to include in the {@link ExpectationError}.
    */
   public expect(message: string) {
-    assert(typeof message === 'string')
+    invariant(typeof message === 'string', '`Result#expect()`: `message` must be a string')
     return this._expect(message)
   }
 
@@ -140,7 +142,7 @@ Result{
    * @param message The message to include in the {@link ExpectationError}.
    */
   public expectFailure(message: string) {
-    assert(typeof message === 'string')
+    invariant(typeof message === 'string', '`Result#expectFailure()`: `message` must be a string')
     return this._expectFailure(message)
   }
 
@@ -167,7 +169,7 @@ Result{
    * @param f The function to apply to the contained value.
    */
   public inspect(f: (value: TValue) => void) {
-    assert(typeof f === 'function')
+    invariant(typeof f === 'function', '`Result#inspect()`: `f` must be a function')
     return this._inspect(f)
   }
 
@@ -178,7 +180,7 @@ Result{
    * @param f The function to apply to the contained error.
    */
   public inspectFailure(f: (error: TError) => void) {
-    assert(typeof f === 'function')
+    invariant(typeof f === 'function', '`Result#inspectFailure()`: `f` must be a function')
     return this._inspectFailure(f)
   }
 
@@ -197,7 +199,7 @@ Result{
    * @param predicate The predicate to apply to the contained error.
    */
   public isFailureAnd(predicate: (error: TError) => boolean) {
-    assert(typeof predicate === 'function')
+    invariant(typeof predicate === 'function', '`Result#isFailureAnd()`: `predicate` must be a function')
     return this._isFailureAnd(predicate)
   }
 
@@ -216,7 +218,7 @@ Result{
    * @param predicate The predicate to apply to the contained value.
    */
   public isSuccessAnd(predicate: (value: TValue) => boolean) {
-    assert(typeof predicate === 'function')
+    invariant(typeof predicate === 'function', '`Result#isSuccessAnd()`: `predicate` must be a function')
     return this._isSuccessAnd(predicate)
   }
 
@@ -227,7 +229,7 @@ Result{
    * @param f The function to apply to the contained value.
    */
   public map<TNewValue>(f: (value: TValue) => TNewValue) {
-    assert(typeof f === 'function')
+    invariant(typeof f === 'function', '`Result#map()`: `f` must be a function')
     return this._map(f)
   }
 
@@ -238,7 +240,7 @@ Result{
    * @param f The function to apply to the contained error.
    */
   public mapFailure<TNewError extends NonNullable<unknown>>(f: (error: TError) => TNewError) {
-    assert(typeof f === 'function')
+    invariant(typeof f === 'function', '`Result#mapFailure()`: `f` must be a function')
     return this._mapFailure(f)
   }
 
@@ -249,7 +251,7 @@ Result{
    * @param other The {@link Result} to return if this is a `Failure` {@link Result}.
    */
   public or<TOtherError extends NonNullable<unknown>>(other: Result<TValue, TOtherError>) {
-    assert(isResult(other))
+    invariant(isResult(other), '`Result#or()`: `other` must be a `Result`')
     return this._or(other)
   }
 
@@ -273,9 +275,17 @@ Result{
     return this._unwrapFailure()
   }
 
-  public [customNodeJsUtilInspectSymbol]() {
+  /**
+   * Renders this {@link Result} for Node.js's `util.inspect()` and `console.log()`, using the `inspect` function that
+   * Node.js passes in.
+   *
+   * @param _depth The remaining depth, which is also available as {@link options}' `depth`.
+   * @param options The options Node.js is inspecting with.
+   * @param inspect The `inspect` function Node.js passes in.
+   */
+  public [customInspectSymbol](_depth?: number, options?: InspectOptions, inspect?: InspectFunction) {
     return this.#convertToString((value) => {
-      return nodeJsUtilInspect(value)
+      return inspectValue(value, options, inspect)
     })
   }
 }
@@ -330,9 +340,9 @@ class Failure<TError extends NonNullable<unknown>> extends Result<never, TError>
   }
 
   protected _isFailureAnd(predicate: (error: TError) => boolean) {
-    const isSatified = predicate(this.#error)
-    assert(typeof isSatified === 'boolean')
-    return isSatified
+    const isSatisfied = predicate(this.#error)
+    invariant(typeof isSatisfied === 'boolean', '`Result#isFailureAnd()`: `predicate` must return a boolean')
+    return isSatisfied
   }
 
   protected _isSuccess() {
@@ -349,8 +359,7 @@ class Failure<TError extends NonNullable<unknown>> extends Result<never, TError>
 
   protected _mapFailure<TNewError extends NonNullable<unknown>>(f: (error: TError) => TNewError) {
     const error = f(this.#error)
-    assert(typeof error !== 'undefined')
-    assert(error !== null)
+    invariant((typeof error !== 'undefined') && (error !== null), '`Result#mapFailure()`: `f` must not return `null` or `undefined`')
     return Failure.make(error)
   }
 
@@ -385,7 +394,7 @@ class Success<TValue> extends Result<TValue, never> {
 
   protected _andThen<TOtherValue>(f: (value: TValue) => Result<TOtherValue, never>) {
     const value = f(this.#value)
-    assert(isResult(value))
+    invariant(isResult(value), '`Result#andThen()`: `f` must return a `Result`')
     return value
   }
 
@@ -427,9 +436,9 @@ class Success<TValue> extends Result<TValue, never> {
   }
 
   protected _isSuccessAnd(predicate: (value: TValue) => boolean) {
-    const isSatified = predicate(this.#value)
-    assert(typeof isSatified === 'boolean')
-    return isSatified
+    const isSatisfied = predicate(this.#value)
+    invariant(typeof isSatisfied === 'boolean', '`Result#isSuccessAnd()`: `predicate` must return a boolean')
+    return isSatisfied
   }
 
   protected _map<TNewValue>(f: (value: TValue) => TNewValue) {
@@ -469,8 +478,7 @@ function isResult(value: unknown): value is Result<unknown, NonNullable<unknown>
  * @param error The error to contain in the new `Failure` {@link Result}.
  */
 function failure<TValue = any, TError extends NonNullable<unknown> = any>(error: TError): Result<TValue, TError> {
-  assert(typeof error !== 'undefined')
-  assert(error !== null)
+  invariant((typeof error !== 'undefined') && (error !== null), '`failure()`: `error` must not be `null` or `undefined`')
   return Failure.make(error)
 }
 

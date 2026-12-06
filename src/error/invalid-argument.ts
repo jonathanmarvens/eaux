@@ -16,18 +16,16 @@
  *******************************************************************************
  */
 
-type AssertFunction =
-  typeof import('node:assert/strict')['ok']
+/**
+ * Thrown when a function or method receives an argument it cannot use, or when a callback returns a value of the
+ * wrong kind. It signals a programming mistake, not an expected failure, so it extends {@link TypeError}.
+ */
+class InvalidArgumentError extends TypeError {
+  public constructor(message: string) {
+    super(message)
 
-const assert: AssertFunction = await (async () => {
-  let function_: AssertFunction
-  try {
-    const module = await import('node:assert/strict')
-    function_ = module.ok
-  } catch (error) {
-    return (() => { }) as AssertFunction
+    this.name = 'InvalidArgumentError'
   }
-  return function_
-})()
+}
 
-export { assert as default }
+export { InvalidArgumentError as default }
