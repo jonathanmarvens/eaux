@@ -37,14 +37,19 @@ const customSymbol = (() => {
 /**
  * Renders a contained value for a custom inspection method.
  *
- * Node.js passes its own `inspect` function to the method, so nothing is imported from `node:util`. Outside Node.js
- * the method is not called by the runtime, and a direct call without `inspect` falls back to {@link String}.
+ * Node.js passes its own `inspect` function to the method, so nothing is imported from `node:util` and the library
+ * loads in every runtime. When no `inspect` function is passed, such as in a direct call or a runtime that passes
+ * none, the value is rendered with {@link String}.
  *
  * @param value The contained value to render.
  * @param options The options Node.js passed to the custom inspection method.
  * @param inspect The `inspect` function Node.js passed to the custom inspection method.
  */
-function inspectValue(value: unknown, options: InspectOptions | undefined, inspect: InspectFunction | undefined): string {
+function inspectValue(
+  value: unknown,
+  options: InspectOptions | undefined,
+  inspect: InspectFunction | undefined,
+): string {
   if (typeof inspect !== 'function') {
     return String(value)
   }

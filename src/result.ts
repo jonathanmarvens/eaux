@@ -16,17 +16,46 @@
  *******************************************************************************
  */
 
+import { createBrand } from './utilities/brand'
 import { customSymbol as customInspectSymbol } from './utilities/inspect'
 import ExpectationError from './error/expectation'
+import { hasBrand } from './utilities/brand'
 import ImproperUnwrapError from './error/improper-unwrap'
 import type { InspectFunction } from './utilities/inspect'
 import type { InspectOptions } from './utilities/inspect'
 import { inspectValue } from './utilities/inspect'
 import invariant from './utilities/invariant'
+import isContainableError from './utilities/is-containable-error'
 import type Maybe from './maybe'
 import { nothing } from './maybe'
 import { something } from './maybe'
 import UnreachableCodeError from './error/unreachable-code'
+
+/**
+ * The JSON form of a `Failure` {@link Result}.
+ */
+interface FailureJson<TError> {
+  readonly error: TError
+  readonly type: 'failure'
+}
+
+/**
+ * The JSON form of a `Success` {@link Result}.
+ */
+interface SuccessJson<TValue> {
+  readonly type: 'success'
+  readonly value: TValue
+}
+
+/**
+ * The JSON form of a {@link Result}, as returned by {@link Result.toJSON}.
+ */
+type ResultJson<TValue, TError> =
+  FailureJson<TError> | SuccessJson<TValue>
+
+const resultBrand = (() => {
+  return createBrand('Result')
+})()
 
 /**
  * A robust abstraction for handling operations that can either succeed or fail.
@@ -34,7 +63,11 @@ import UnreachableCodeError from './error/unreachable-code'
 abstract class Result<TValue, TError extends NonNullable<unknown>> {
   protected constructor() { }
 
-  #convertToString(toStringFunction: (value: unknown) => string) {
+  protected get [resultBrand](): true {
+    return true
+  }
+
+  #convertToString(toStringFunction: (value: unknown) => string): string {
     if (this.isSuccess()) {
       const value = this.unwrap()
       const valueString = toStringFunction(value)
@@ -68,9 +101,13 @@ Result{
     }
   }
 
-  protected abstract _and<TOtherValue>(other: Result<TOtherValue, TError>): Result<TOtherValue, TError>
+  protected abstract _and<TOtherValue, TOtherError extends NonNullable<unknown>>(
+    other: Result<TOtherValue, TOtherError>,
+  ): Result<TOtherValue, TError | TOtherError>
 
-  protected abstract _andThen<TOtherValue>(f: (value: TValue) => Result<TOtherValue, TError>): Result<TOtherValue, TError>
+  protected abstract _andThen<TOtherValue, TOtherError extends NonNullable<unknown>>(
+    f: (value: TValue) => Result<TOtherValue, TOtherError>,
+  ): Result<TOtherValue, TError | TOtherError>
 
   protected abstract _expect(message: string): TValue
 
@@ -94,9 +131,15 @@ Result{
 
   protected abstract _map<TNewValue>(f: (value: TValue) => TNewValue): Result<TNewValue, TError>
 
-  protected abstract _mapFailure<TNewError extends NonNullable<unknown>>(f: (error: TError) => TNewError): Result<TValue, TNewError>
+  protected abstract _mapFailure<TNewError extends NonNullable<unknown>>(
+    f: (error: TError) => TNewError,
+  ): Result<TValue, TNewError>
 
-  protected abstract _or<TOtherError extends NonNullable<unknown>>(other: Result<TValue, TOtherError>): Result<TValue, TOtherError>
+  protected abstract _or<TOtherError extends NonNullable<unknown>, TOtherValue>(
+    other: Result<TOtherValue, TOtherError>,
+  ): Result<TValue | TOtherValue, TOtherError>
+
+  protected abstract _toJSON(): ResultJson<TValue, TError>
 
   protected abstract _unwrap(): TValue
 
@@ -108,7 +151,9 @@ Result{
    *
    * @param other The {@link Result} to return if this is a `Success` {@link Result}.
    */
-  public and<TOtherValue>(other: Result<TOtherValue, TError>) {
+  public and<TOtherValue, TOtherError extends NonNullable<unknown> = TError>(
+    other: Result<TOtherValue, TOtherError>,
+  ): Result<TOtherValue, TError | TOtherError> {
     invariant(isResult(other), '`Result#and()`: `other` must be a `Result`')
     return this._and(other)
   }
@@ -119,7 +164,9 @@ Result{
    *
    * @param f The function to apply to the contained value.
    */
-  public andThen<TOtherValue>(f: (value: TValue) => Result<TOtherValue, TError>) {
+  public andThen<TOtherValue, TOtherError extends NonNullable<unknown> = TError>(
+    f: (value: TValue) => Result<TOtherValue, TOtherError>,
+  ): Result<TOtherValue, TError | TOtherError> {
     invariant(typeof f === 'function', '`Result#andThen()`: `f` must be a function')
     return this._andThen(f)
   }
@@ -130,7 +177,7 @@ Result{
    *
    * @param message The message to include in the {@link ExpectationError}.
    */
-  public expect(message: string) {
+  public expect(message: string): TValue {
     invariant(typeof message === 'string', '`Result#expect()`: `message` must be a string')
     return this._expect(message)
   }
@@ -141,7 +188,7 @@ Result{
    *
    * @param message The message to include in the {@link ExpectationError}.
    */
-  public expectFailure(message: string) {
+  public expectFailure(message: string): TError {
     invariant(typeof message === 'string', '`Result#expectFailure()`: `message` must be a string')
     return this._expectFailure(message)
   }
@@ -150,7 +197,7 @@ Result{
    * If this is a `Success` {@link Result}, returns a `Nothing` {@link Maybe}.
    * If this is a `Failure` {@link Result}, returns a `Something` {@link Maybe} containing the contained error.
    */
-  public getFailure() {
+  public getFailure(): Maybe<TError> {
     return this._getFailure()
   }
 
@@ -158,7 +205,7 @@ Result{
    * If this is a `Success` {@link Result}, returns a `Something` {@link Maybe} containing the contained value.
    * If this is a `Failure` {@link Result}, returns a `Nothing` {@link Maybe}.
    */
-  public getSuccess() {
+  public getSuccess(): Maybe<TValue> {
     return this._getSuccess()
   }
 
@@ -168,7 +215,7 @@ Result{
    *
    * @param f The function to apply to the contained value.
    */
-  public inspect(f: (value: TValue) => void) {
+  public inspect(f: (value: TValue) => void): Result<TValue, TError> {
     invariant(typeof f === 'function', '`Result#inspect()`: `f` must be a function')
     return this._inspect(f)
   }
@@ -179,7 +226,7 @@ Result{
    *
    * @param f The function to apply to the contained error.
    */
-  public inspectFailure(f: (error: TError) => void) {
+  public inspectFailure(f: (error: TError) => void): Result<TValue, TError> {
     invariant(typeof f === 'function', '`Result#inspectFailure()`: `f` must be a function')
     return this._inspectFailure(f)
   }
@@ -188,7 +235,7 @@ Result{
    * If this is a `Success` {@link Result}, returns `false`.
    * If this is a `Failure` {@link Result}, returns `true`.
    */
-  public isFailure() {
+  public isFailure(): boolean {
     return this._isFailure()
   }
 
@@ -198,7 +245,7 @@ Result{
    *
    * @param predicate The predicate to apply to the contained error.
    */
-  public isFailureAnd(predicate: (error: TError) => boolean) {
+  public isFailureAnd(predicate: (error: TError) => boolean): boolean {
     invariant(typeof predicate === 'function', '`Result#isFailureAnd()`: `predicate` must be a function')
     return this._isFailureAnd(predicate)
   }
@@ -207,7 +254,7 @@ Result{
    * If this is a `Success` {@link Result}, returns `true`.
    * If this is a `Failure` {@link Result}, returns `false`.
    */
-  public isSuccess() {
+  public isSuccess(): boolean {
     return this._isSuccess()
   }
 
@@ -217,29 +264,33 @@ Result{
    *
    * @param predicate The predicate to apply to the contained value.
    */
-  public isSuccessAnd(predicate: (value: TValue) => boolean) {
+  public isSuccessAnd(predicate: (value: TValue) => boolean): boolean {
     invariant(typeof predicate === 'function', '`Result#isSuccessAnd()`: `predicate` must be a function')
     return this._isSuccessAnd(predicate)
   }
 
   /**
-   * If this is a `Success` {@link Result}, returns a `Success` {@link Result} containing the result of applying {@link f} to the contained value.
+   * If this is a `Success` {@link Result}, returns a `Success` {@link Result} containing the result of applying
+   * {@link f} to the contained value.
    * If this is a `Failure` {@link Result}, returns this {@link Result}.
    *
    * @param f The function to apply to the contained value.
    */
-  public map<TNewValue>(f: (value: TValue) => TNewValue) {
+  public map<TNewValue>(f: (value: TValue) => TNewValue): Result<TNewValue, TError> {
     invariant(typeof f === 'function', '`Result#map()`: `f` must be a function')
     return this._map(f)
   }
 
   /**
    * If this is a `Success` {@link Result}, returns this {@link Result}.
-   * If this is a `Failure` {@link Result}, returns a `Failure` {@link Result} containing the result of applying {@link f} to the contained error.
+   * If this is a `Failure` {@link Result}, returns a `Failure` {@link Result} containing the result of applying
+   * {@link f} to the contained error.
    *
    * @param f The function to apply to the contained error.
    */
-  public mapFailure<TNewError extends NonNullable<unknown>>(f: (error: TError) => TNewError) {
+  public mapFailure<TNewError extends NonNullable<unknown>>(
+    f: (error: TError) => TNewError,
+  ): Result<TValue, TNewError> {
     invariant(typeof f === 'function', '`Result#mapFailure()`: `f` must be a function')
     return this._mapFailure(f)
   }
@@ -250,12 +301,26 @@ Result{
    *
    * @param other The {@link Result} to return if this is a `Failure` {@link Result}.
    */
-  public or<TOtherError extends NonNullable<unknown>>(other: Result<TValue, TOtherError>) {
+  public or<TOtherError extends NonNullable<unknown>, TOtherValue = TValue>(
+    other: Result<TOtherValue, TOtherError>,
+  ): Result<TValue | TOtherValue, TOtherError> {
     invariant(isResult(other), '`Result#or()`: `other` must be a `Result`')
     return this._or(other)
   }
 
-  public toString() {
+  /**
+   * Returns the JSON form of this {@link Result}, which {@link JSON.stringify} uses.
+   * If this is a `Success` {@link Result}, returns `{ type: 'success', value }`.
+   * If this is a `Failure` {@link Result}, returns `{ type: 'failure', error }`.
+   */
+  public toJSON(): ResultJson<TValue, TError> {
+    return this._toJSON()
+  }
+
+  /**
+   * Returns a readable rendering of this {@link Result}, using {@link String} for the contained value or error.
+   */
+  public toString(): string {
     return this.#convertToString((value) => `${value}`)
   }
 
@@ -263,7 +328,7 @@ Result{
    * If this is a `Success` {@link Result}, returns the contained value.
    * If this is a `Failure` {@link Result}, throws an {@link ImproperUnwrapError}.
    */
-  public unwrap() {
+  public unwrap(): TValue {
     return this._unwrap()
   }
 
@@ -271,7 +336,7 @@ Result{
    * If this is a `Success` {@link Result}, throws an {@link ImproperUnwrapError}.
    * If this is a `Failure` {@link Result}, returns the contained error.
    */
-  public unwrapFailure() {
+  public unwrapFailure(): TError {
     return this._unwrapFailure()
   }
 
@@ -283,7 +348,7 @@ Result{
    * @param options The options Node.js is inspecting with.
    * @param inspect The `inspect` function Node.js passes in.
    */
-  public [customInspectSymbol](_depth?: number, options?: InspectOptions, inspect?: InspectFunction) {
+  public [customInspectSymbol](_depth?: number, options?: InspectOptions, inspect?: InspectFunction): string {
     return this.#convertToString((value) => {
       return inspectValue(value, options, inspect)
     })
@@ -291,22 +356,22 @@ Result{
 }
 
 class Failure<TError extends NonNullable<unknown>> extends Result<never, TError> {
-  public static make<TError extends NonNullable<unknown>>(error: TError) {
+  public static make<TError extends NonNullable<unknown>>(error: TError): Failure<TError> {
     return new this(error)
   }
 
-  #error: TError
+  readonly #error: TError
 
   private constructor(error: TError) {
     super()
     this.#error = error
   }
 
-  protected _and() {
+  protected _and(): Result<never, TError> {
     return this
   }
 
-  protected _andThen() {
+  protected _andThen(): Result<never, TError> {
     return this
   }
 
@@ -314,91 +379,106 @@ class Failure<TError extends NonNullable<unknown>> extends Result<never, TError>
     throw new ExpectationError(message)
   }
 
-  protected _expectFailure() {
+  protected _expectFailure(): TError {
     return this.#error
   }
 
-  protected _getFailure() {
+  protected _getFailure(): Maybe<TError> {
     return something(this.#error)
   }
 
-  protected _getSuccess() {
-    return nothing<never>()
+  protected _getSuccess(): Maybe<never> {
+    return nothing()
   }
 
-  protected _inspect() {
+  protected _inspect(): Result<never, TError> {
     return this
   }
 
-  protected _inspectFailure(f: (error: TError) => void) {
+  protected _inspectFailure(f: (error: TError) => void): Result<never, TError> {
     f(this.#error)
     return this
   }
 
-  protected _isFailure() {
+  protected _isFailure(): boolean {
     return true
   }
 
-  protected _isFailureAnd(predicate: (error: TError) => boolean) {
+  protected _isFailureAnd(predicate: (error: TError) => boolean): boolean {
     const isSatisfied = predicate(this.#error)
     invariant(typeof isSatisfied === 'boolean', '`Result#isFailureAnd()`: `predicate` must return a boolean')
     return isSatisfied
   }
 
-  protected _isSuccess() {
+  protected _isSuccess(): boolean {
     return false
   }
 
-  protected _isSuccessAnd() {
+  protected _isSuccessAnd(): boolean {
     return false
   }
 
-  protected _map() {
+  protected _map(): Result<never, TError> {
     return this
   }
 
-  protected _mapFailure<TNewError extends NonNullable<unknown>>(f: (error: TError) => TNewError) {
+  protected _mapFailure<TNewError extends NonNullable<unknown>>(
+    f: (error: TError) => TNewError,
+  ): Result<never, TNewError> {
     const error = f(this.#error)
-    invariant((typeof error !== 'undefined') && (error !== null), '`Result#mapFailure()`: `f` must not return `null` or `undefined`')
+    invariant(isContainableError(error), '`Result#mapFailure()`: `f` must not return `null` or `undefined`')
     return Failure.make(error)
   }
 
-  protected _or<TOtherError extends NonNullable<unknown>>(other: Result<never, TOtherError>) {
+  protected _or<TOtherError extends NonNullable<unknown>, TOtherValue>(
+    other: Result<TOtherValue, TOtherError>,
+  ): Result<TOtherValue, TOtherError> {
     return other
+  }
+
+  protected _toJSON(): FailureJson<TError> {
+    return {
+      error: this.#error,
+      type: 'failure',
+    }
   }
 
   protected _unwrap(): never {
     throw new ImproperUnwrapError('Attempted to unwrap a `Failure` value')
   }
 
-  protected _unwrapFailure() {
+  protected _unwrapFailure(): TError {
     return this.#error
   }
 }
 
 class Success<TValue> extends Result<TValue, never> {
-  public static make<TValue>(value: TValue) {
+  public static make<TValue>(value: TValue): Success<TValue> {
     return new this(value)
   }
 
-  #value: TValue
+  readonly #value: TValue
 
   private constructor(value: TValue) {
     super()
     this.#value = value
   }
 
-  protected _and<TOtherValue>(other: Result<TOtherValue, never>) {
+  protected _and<TOtherValue, TOtherError extends NonNullable<unknown>>(
+    other: Result<TOtherValue, TOtherError>,
+  ): Result<TOtherValue, TOtherError> {
     return other
   }
 
-  protected _andThen<TOtherValue>(f: (value: TValue) => Result<TOtherValue, never>) {
+  protected _andThen<TOtherValue, TOtherError extends NonNullable<unknown>>(
+    f: (value: TValue) => Result<TOtherValue, TOtherError>,
+  ): Result<TOtherValue, TOtherError> {
     const value = f(this.#value)
     invariant(isResult(value), '`Result#andThen()`: `f` must return a `Result`')
     return value
   }
 
-  protected _expect() {
+  protected _expect(): TValue {
     return this.#value
   }
 
@@ -406,55 +486,62 @@ class Success<TValue> extends Result<TValue, never> {
     throw new ExpectationError(message)
   }
 
-  protected _getFailure() {
-    return nothing<never>()
+  protected _getFailure(): Maybe<never> {
+    return nothing()
   }
 
-  protected _getSuccess() {
+  protected _getSuccess(): Maybe<TValue> {
     return something(this.#value)
   }
 
-  protected _inspect(f: (value: TValue) => void) {
+  protected _inspect(f: (value: TValue) => void): Result<TValue, never> {
     f(this.#value)
     return this
   }
 
-  protected _inspectFailure() {
+  protected _inspectFailure(): Result<TValue, never> {
     return this
   }
 
-  protected _isFailure() {
+  protected _isFailure(): boolean {
     return false
   }
 
-  protected _isFailureAnd() {
+  protected _isFailureAnd(): boolean {
     return false
   }
 
-  protected _isSuccess() {
+  protected _isSuccess(): boolean {
     return true
   }
 
-  protected _isSuccessAnd(predicate: (value: TValue) => boolean) {
+  protected _isSuccessAnd(predicate: (value: TValue) => boolean): boolean {
     const isSatisfied = predicate(this.#value)
     invariant(typeof isSatisfied === 'boolean', '`Result#isSuccessAnd()`: `predicate` must return a boolean')
     return isSatisfied
   }
 
-  protected _map<TNewValue>(f: (value: TValue) => TNewValue) {
+  protected _map<TNewValue>(f: (value: TValue) => TNewValue): Result<TNewValue, never> {
     const value = f(this.#value)
     return Success.make(value)
   }
 
-  protected _mapFailure() {
+  protected _mapFailure(): Result<TValue, never> {
     return this
   }
 
-  protected _or() {
+  protected _or(): Result<TValue, never> {
     return this
   }
 
-  protected _unwrap() {
+  protected _toJSON(): SuccessJson<TValue> {
+    return {
+      type: 'success',
+      value: this.#value,
+    }
+  }
+
+  protected _unwrap(): TValue {
     return this.#value
   }
 
@@ -464,21 +551,24 @@ class Success<TValue> extends Result<TValue, never> {
 }
 
 /**
- * Checks if the provided {@link value} is a {@link Result}.
+ * Checks if the provided {@link value} is a {@link Result}, including one made by another copy of this major version
+ * of **`eaux`** or in another realm.
  *
  * @param value The value to check.
  */
 function isResult(value: unknown): value is Result<unknown, NonNullable<unknown>> {
-  return (value instanceof Result)
+  return hasBrand(value, resultBrand)
 }
 
 /**
  * Creates and returns a new `Failure` {@link Result} containing the provided {@link error}.
  *
- * @param error The error to contain in the new `Failure` {@link Result}.
+ * @param error The error to contain in the new `Failure` {@link Result}. It must not be `null` or `undefined`.
  */
-function failure<TValue = any, TError extends NonNullable<unknown> = any>(error: TError): Result<TValue, TError> {
-  invariant((typeof error !== 'undefined') && (error !== null), '`failure()`: `error` must not be `null` or `undefined`')
+function failure<TValue = never, TError extends NonNullable<unknown> = NonNullable<unknown>>(
+  error: TError,
+): Result<TValue, TError> {
+  invariant(isContainableError(error), '`failure()`: `error` must not be `null` or `undefined`')
   return Failure.make(error)
 }
 
@@ -487,13 +577,16 @@ function failure<TValue = any, TError extends NonNullable<unknown> = any>(error:
  *
  * @param value The value to contain in the new `Success` {@link Result}.
  */
-function success<TValue = any, TError extends NonNullable<unknown> = any>(value: TValue): Result<TValue, TError> {
+function success<TValue, TError extends NonNullable<unknown> = never>(value: TValue): Result<TValue, TError> {
   return Success.make(value)
 }
 
 export {
   type Result as default,
   failure,
+  type FailureJson,
   isResult,
+  type ResultJson,
   success,
+  type SuccessJson,
 }
