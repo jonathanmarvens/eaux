@@ -22,7 +22,16 @@ Both abstractions support a suite of chainable and composable operations that le
 
 ## Installation
 
-To install **`eaux`**, ensure that you have Node.js version 20 or newer, and use your preferred package manager.
+To install **`eaux`**, use your preferred package manager.
+
+**`eaux`** is a single ES module with no runtime dependencies and no Node.js built-in imports, so it runs anywhere modern JavaScript does:
+
+- **Node.js 20 or newer** with `import`.
+- **Node.js `require()`** on versions with `require(esm)`, which are 20.19 or newer and 22.12 or newer. `import` and `require()` load the same module instance.
+- **Browsers**, through any bundler that follows the `exports` map, such as Vite.
+- **Bun** and **Deno**.
+
+`isMaybe()` and `isResult()` recognize values made by any copy of the same major version of **`eaux`**, including copies in other realms such as `iframe`s and workers. Values are marked with a symbol from the global registry, not checked with `instanceof`.
 
 ### `npm`
 
@@ -52,13 +61,13 @@ Below is a complete overview of the functions and methods exposed by the library
 
 #### Functions
 
-- **`something<TValue = any>(value: TValue): Maybe<TValue>`**
+- **`something<TValue>(value: TValue): Maybe<TValue>`**
 
   Creates and returns a new `Something` `Maybe` containing the provided `value`.
 
-- **`nothing<TValue = any>(): Maybe<TValue>`**
+- **`nothing<TValue = never>(): Maybe<TValue>`**
 
-  Creates and returns a new `Nothing` `Maybe`.
+  Returns the `Nothing` `Maybe`.
 
 - **`isMaybe(value: unknown): value is Maybe<unknown>`**
 
@@ -85,7 +94,7 @@ On a `Maybe` instance, the following methods are available:
 
 - **`filter(predicate: (value: TValue) => boolean): Maybe<TValue>`**
 
-  If this is a `Something` `Maybe`, returns this `Maybe` if the contained value satisfies the provided `predicate`.
+  If this is a `Something` `Maybe`, returns this `Maybe` if the contained value satisfies the provided `predicate`, and a `Nothing` `Maybe` otherwise.
   If this is a `Nothing` `Maybe`, returns this `Maybe`.
 
 - **`getSuccessOr<TError>(error: TError): Result<TValue, TError>`**
@@ -123,10 +132,20 @@ On a `Maybe` instance, the following methods are available:
   If this is a `Something` `Maybe`, returns a `Something` `Maybe` containing the result of applying `f` to the contained value.
   If this is a `Nothing` `Maybe`, returns this `Maybe`.
 
-- **`or(other: Maybe<TValue>): Maybe<TValue>`**
+- **`or<TOtherValue = TValue>(other: Maybe<TOtherValue>): Maybe<TValue | TOtherValue>`**
 
   If this is a `Something` `Maybe`, returns this `Maybe`.
   If this is a `Nothing` `Maybe`, returns `other`.
+
+- **`toJSON(): MaybeJson<TValue>`**
+
+  If this is a `Something` `Maybe`, returns `{ type: 'something', value }`.
+  If this is a `Nothing` `Maybe`, returns `{ type: 'nothing' }`.
+  `JSON.stringify()` uses this, so a `Maybe` serializes to its tagged form.
+
+- **`toString(): string`**
+
+  Returns a readable rendering of this `Maybe`, using `String()` for the contained value.
 
 - **`unwrap(): TValue`**
 
@@ -139,15 +158,15 @@ On a `Maybe` instance, the following methods are available:
 
 #### Functions
 
-- **`success<TValue = any, TError = any>(value: TValue): Result<TValue, TError>`**
+- **`success<TValue, TError = never>(value: TValue): Result<TValue, TError>`**
 
   Creates and returns a new `Success` `Result` containing the provided `value`.
 
-- **`failure<TValue = any, TError = any>(error: TError): Result<TValue, TError>`**
+- **`failure<TValue = never, TError = NonNullable<unknown>>(error: TError): Result<TValue, TError>`**
 
-  Creates and returns a new `Failure` `Result` containing the provided `error`.
+  Creates and returns a new `Failure` `Result` containing the provided `error`, which must not be `null` or `undefined`.
 
-- **`isResult(value: unknown): value is Result<unknown, unknown>`**
+- **`isResult(value: unknown): value is Result<unknown, NonNullable<unknown>>`**
 
   Checks if the provided `value` is a `Result`.
 
@@ -155,12 +174,12 @@ On a `Maybe` instance, the following methods are available:
 
 On a `Result` instance, the following methods are available:
 
-- **`and<TOtherValue>(other: Result<TOtherValue, TError>): Result<TOtherValue, TError>`**
+- **`and<TOtherValue, TOtherError = TError>(other: Result<TOtherValue, TOtherError>): Result<TOtherValue, TError | TOtherError>`**
 
   If this is a `Success` `Result`, returns `other`.
   If this is a `Failure` `Result`, returns this `Result`.
 
-- **`andThen<TOtherValue>(f: (value: TValue) => Result<TOtherValue, TError>): Result<TOtherValue, TError>`**
+- **`andThen<TOtherValue, TOtherError = TError>(f: (value: TValue) => Result<TOtherValue, TOtherError>): Result<TOtherValue, TError | TOtherError>`**
 
   If this is a `Success` `Result`, returns the result of applying `f` to the contained value.
   If this is a `Failure` `Result`, returns this `Result`.
@@ -225,10 +244,20 @@ On a `Result` instance, the following methods are available:
   If this is a `Success` `Result`, returns this `Result`.
   If this is a `Failure` `Result`, returns a `Failure` `Result` containing the result of applying `f` to the contained error.
 
-- **`or<TOtherError>(other: Result<TValue, TOtherError>): Result<TValue, TOtherError>`**
+- **`or<TOtherError, TOtherValue = TValue>(other: Result<TOtherValue, TOtherError>): Result<TValue | TOtherValue, TOtherError>`**
 
   If this is a `Success` `Result`, returns this `Result`.
   If this is a `Failure` `Result`, returns `other`.
+
+- **`toJSON(): ResultJson<TValue, TError>`**
+
+  If this is a `Success` `Result`, returns `{ type: 'success', value }`.
+  If this is a `Failure` `Result`, returns `{ type: 'failure', error }`.
+  `JSON.stringify()` uses this, so a `Result` serializes to its tagged form.
+
+- **`toString(): string`**
+
+  Returns a readable rendering of this `Result`, using `String()` for the contained value or error.
 
 - **`unwrap(): TValue`**
 
@@ -239,6 +268,26 @@ On a `Result` instance, the following methods are available:
 
   If this is a `Success` `Result`, throws an [`ImproperUnwrapError`][src-error-improper-unwrap-ts-file].
   If this is a `Failure` `Result`, returns the contained error.
+
+### Serialization
+
+`JSON.stringify()` uses `toJSON()`, so values serialize to their tagged forms, such as `{"type":"success","value":1}`. The `MaybeJson`, `NothingJson`, `SomethingJson`, `ResultJson`, `FailureJson`, and `SuccessJson` types describe them.
+
+`structuredClone()` and `postMessage()` copy only plain data, so they cannot carry a `Maybe` or a `Result`. Send `toJSON()` instead and rebuild the value on the other side.
+
+### Errors
+
+- **[`ExpectationError`][src-error-expectation-ts-file]**
+
+  Thrown by `expect()` and `expectFailure()` with the provided `message`.
+
+- **[`ImproperUnwrapError`][src-error-improper-unwrap-ts-file]**
+
+  Thrown by `unwrap()` and `unwrapFailure()` when the contained value or error is not there.
+
+- **[`InvalidArgumentError`][src-error-invalid-argument-ts-file]**
+
+  A `TypeError` thrown when a function or method receives an argument it cannot use, or a callback returns the wrong kind of value. For example, `failure(null)`, `nothing().getSuccessOr(undefined)`, `something(1).map('f')`, or a `filter()` predicate that does not return a boolean. The message names the function or method and the argument, such as ``"`Maybe#map()`: `f` must be a function"``. It signals a programming mistake, not an expected failure.
 
 ---
 
@@ -251,7 +300,8 @@ The following examples illustrate some real-world scenarios where **`eaux`** can
 Assume you want to process user input that might be empty. With `Maybe`, you can ensure that every code path explicitly checks whether the value exists.
 
 ```typescript
-import { nothing, something } from 'eaux'
+import { nothing } from 'eaux'
+import { something } from 'eaux'
 
 // A function that simulates reading user input.
 function getUserInput() {
@@ -279,7 +329,9 @@ if (maybeInput.isSomething()) {
 Imagine a routine that attempts to parse a string into a number. By using `Result`, you enforce error handling explicitly.
 
 ```typescript
-import { failure, success } from 'eaux'
+import { failure } from 'eaux'
+import type { Result } from 'eaux'
+import { success } from 'eaux'
 
 function parseNumber(input: string): Result<number, string> {
   const parsedValue = Number(input)
@@ -304,7 +356,7 @@ if (result.isSuccess()) {
 Combine operations using chainable methods to build complex logic that is both clear and explicit.
 
 ```typescript
-import { nothing, something } from 'eaux'
+import { something } from 'eaux'
 
 function doubleValue(value: number): number {
   return (value * 2)
@@ -331,3 +383,4 @@ This project is licensed under the Apache License, Version 2.0. See the accompan
 [license-file]: ./LICENSE
 [src-error-expectation-ts-file]: ./src/error/expectation.ts
 [src-error-improper-unwrap-ts-file]: ./src/error/improper-unwrap.ts
+[src-error-invalid-argument-ts-file]: ./src/error/invalid-argument.ts

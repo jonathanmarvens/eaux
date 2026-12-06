@@ -16,15 +16,45 @@
  *******************************************************************************
  */
 
-import assert from './utilities/assert'
-import { customSymbol as customNodeJsUtilInspectSymbol } from './utilities/node-js-util-inspect'
+import { createBrand } from './utilities/brand'
+import { customSymbol as customInspectSymbol } from './utilities/inspect'
 import ExpectationError from './error/expectation'
 import { failure } from './result'
+import { hasBrand } from './utilities/brand'
 import ImproperUnwrapError from './error/improper-unwrap'
-import nodeJsUtilInspect from './utilities/node-js-util-inspect'
+import type { InspectFunction } from './utilities/inspect'
+import type { InspectOptions } from './utilities/inspect'
+import { inspectValue } from './utilities/inspect'
+import invariant from './utilities/invariant'
+import isContainableError from './utilities/is-containable-error'
 import type Result from './result'
 import { success } from './result'
 import UnreachableCodeError from './error/unreachable-code'
+
+/**
+ * The JSON form of a `Nothing` {@link Maybe}.
+ */
+interface NothingJson {
+  readonly type: 'nothing'
+}
+
+/**
+ * The JSON form of a `Something` {@link Maybe}.
+ */
+interface SomethingJson<TValue> {
+  readonly type: 'something'
+  readonly value: TValue
+}
+
+/**
+ * The JSON form of a {@link Maybe}, as returned by {@link Maybe.toJSON}.
+ */
+type MaybeJson<TValue> =
+  NothingJson | SomethingJson<TValue>
+
+const maybeBrand = (() => {
+  return createBrand('Maybe')
+})()
 
 /**
  * A robust abstraction for handling optional values.
@@ -32,7 +62,11 @@ import UnreachableCodeError from './error/unreachable-code'
 abstract class Maybe<TValue> {
   protected constructor() { }
 
-  #convertToString(toStringFunction: (value: unknown) => string) {
+  protected get [maybeBrand](): true {
+    return true
+  }
+
+  #convertToString(toStringFunction: (value: unknown) => string): string {
     if (this.isSomething()) {
       const value = this.unwrap()
       const valueString = toStringFunction(value)
@@ -80,7 +114,9 @@ Maybe{
 
   protected abstract _map<TNewValue>(f: (value: TValue) => TNewValue): Maybe<TNewValue>
 
-  protected abstract _or(other: Maybe<TValue>): Maybe<TValue>
+  protected abstract _or<TOtherValue>(other: Maybe<TOtherValue>): Maybe<TValue | TOtherValue>
+
+  protected abstract _toJSON(): MaybeJson<TValue>
 
   protected abstract _unwrap(): TValue
 
@@ -90,8 +126,8 @@ Maybe{
    *
    * @param other The {@link Maybe} to return if this is a `Something` {@link Maybe}.
    */
-  public and<TOtherValue>(other: Maybe<TOtherValue>) {
-    assert(isMaybe(other))
+  public and<TOtherValue>(other: Maybe<TOtherValue>): Maybe<TOtherValue> {
+    invariant(isMaybe(other), '`Maybe#and()`: `other` must be a `Maybe`')
     return this._and(other)
   }
 
@@ -101,8 +137,8 @@ Maybe{
    *
    * @param f The function to apply to the contained value.
    */
-  public andThen<TOtherValue>(f: (value: TValue) => Maybe<TOtherValue>) {
-    assert(typeof f === 'function')
+  public andThen<TOtherValue>(f: (value: TValue) => Maybe<TOtherValue>): Maybe<TOtherValue> {
+    invariant(typeof f === 'function', '`Maybe#andThen()`: `f` must be a function')
     return this._andThen(f)
   }
 
@@ -112,19 +148,20 @@ Maybe{
    *
    * @param message The message to include in the {@link ExpectationError}.
    */
-  public expect(message: string) {
-    assert(typeof message === 'string')
+  public expect(message: string): TValue {
+    invariant(typeof message === 'string', '`Maybe#expect()`: `message` must be a string')
     return this._expect(message)
   }
 
   /**
-   * If this is a `Something` {@link Maybe}, returns this {@link Maybe} if the contained value satisfies the provided {@link predicate}.
+   * If this is a `Something` {@link Maybe}, returns this {@link Maybe} if the contained value satisfies the provided
+   * {@link predicate}, and a `Nothing` {@link Maybe} otherwise.
    * If this is a `Nothing` {@link Maybe}, returns this {@link Maybe}.
    *
    * @param predicate The predicate to apply to the contained value.
    */
-  public filter(predicate: (value: TValue) => boolean) {
-    assert(typeof predicate === 'function')
+  public filter(predicate: (value: TValue) => boolean): Maybe<TValue> {
+    invariant(typeof predicate === 'function', '`Maybe#filter()`: `predicate` must be a function')
     return this._filter(predicate)
   }
 
@@ -134,7 +171,8 @@ Maybe{
    *
    * @param error The error to include in the `Failure` {@link Result}.
    */
-  public getSuccessOr<TError extends NonNullable<unknown>>(error: TError) {
+  public getSuccessOr<TError extends NonNullable<unknown>>(error: TError): Result<TValue, TError> {
+    invariant(isContainableError(error), '`Maybe#getSuccessOr()`: `error` must not be `null` or `undefined`')
     return this._getSuccessOr(error)
   }
 
@@ -144,8 +182,8 @@ Maybe{
    *
    * @param f The function to apply to the contained value.
    */
-  public inspect(f: (value: TValue) => void) {
-    assert(typeof f === 'function')
+  public inspect(f: (value: TValue) => void): Maybe<TValue> {
+    invariant(typeof f === 'function', '`Maybe#inspect()`: `f` must be a function')
     return this._inspect(f)
   }
 
@@ -153,7 +191,7 @@ Maybe{
    * If this is a `Something` {@link Maybe}, returns `false`.
    * If this is a `Nothing` {@link Maybe}, returns `true`.
    */
-  public isNothing() {
+  public isNothing(): boolean {
     return this._isNothing()
   }
 
@@ -163,8 +201,8 @@ Maybe{
    *
    * @param predicate The predicate to apply to the contained value.
    */
-  public isNothingOr(predicate: (value: TValue) => boolean) {
-    assert(typeof predicate === 'function')
+  public isNothingOr(predicate: (value: TValue) => boolean): boolean {
+    invariant(typeof predicate === 'function', '`Maybe#isNothingOr()`: `predicate` must be a function')
     return this._isNothingOr(predicate)
   }
 
@@ -172,7 +210,7 @@ Maybe{
    * If this is a `Something` {@link Maybe}, returns `true`.
    * If this is a `Nothing` {@link Maybe}, returns `false`.
    */
-  public isSomething() {
+  public isSomething(): boolean {
     return this._isSomething()
   }
 
@@ -182,19 +220,20 @@ Maybe{
    *
    * @param predicate The predicate to apply to the contained value.
    */
-  public isSomethingAnd(predicate: (value: TValue) => boolean) {
-    assert(typeof predicate === 'function')
+  public isSomethingAnd(predicate: (value: TValue) => boolean): boolean {
+    invariant(typeof predicate === 'function', '`Maybe#isSomethingAnd()`: `predicate` must be a function')
     return this._isSomethingAnd(predicate)
   }
 
   /**
-   * If this is a `Something` {@link Maybe}, returns a `Something` {@link Maybe} containing the result of applying {@link f} to the contained value.
+   * If this is a `Something` {@link Maybe}, returns a `Something` {@link Maybe} containing the result of applying
+   * {@link f} to the contained value.
    * If this is a `Nothing` {@link Maybe}, returns this {@link Maybe}.
    *
    * @param f The function to apply to the contained value.
    */
-  public map<TNewValue>(f: (value: TValue) => TNewValue) {
-    assert(typeof f === 'function')
+  public map<TNewValue>(f: (value: TValue) => TNewValue): Maybe<TNewValue> {
+    invariant(typeof f === 'function', '`Maybe#map()`: `f` must be a function')
     return this._map(f)
   }
 
@@ -204,12 +243,24 @@ Maybe{
    *
    * @param other The {@link Maybe} to return if this is a `Nothing` {@link Maybe}.
    */
-  public or(other: Maybe<TValue>) {
-    assert(isMaybe(other))
+  public or<TOtherValue = TValue>(other: Maybe<TOtherValue>): Maybe<TValue | TOtherValue> {
+    invariant(isMaybe(other), '`Maybe#or()`: `other` must be a `Maybe`')
     return this._or(other)
   }
 
-  public toString() {
+  /**
+   * Returns the JSON form of this {@link Maybe}, which {@link JSON.stringify} uses.
+   * If this is a `Something` {@link Maybe}, returns `{ type: 'something', value }`.
+   * If this is a `Nothing` {@link Maybe}, returns `{ type: 'nothing' }`.
+   */
+  public toJSON(): MaybeJson<TValue> {
+    return this._toJSON()
+  }
+
+  /**
+   * Returns a readable rendering of this {@link Maybe}, using {@link String} for the contained value.
+   */
+  public toString(): string {
     return this.#convertToString((value) => `${value}`)
   }
 
@@ -217,13 +268,21 @@ Maybe{
    * If this is a `Something` {@link Maybe}, returns the contained value.
    * If this is a `Nothing` {@link Maybe}, throws an {@link ImproperUnwrapError}.
    */
-  public unwrap() {
+  public unwrap(): TValue {
     return this._unwrap()
   }
 
-  public [customNodeJsUtilInspectSymbol]() {
+  /**
+   * Renders this {@link Maybe} for Node.js's `util.inspect()` and `console.log()`, using the `inspect` function that
+   * Node.js passes in.
+   *
+   * @param _depth The remaining depth, which is also available as {@link options}' `depth`.
+   * @param options The options Node.js is inspecting with.
+   * @param inspect The `inspect` function Node.js passes in.
+   */
+  public [customInspectSymbol](_depth?: number, options?: InspectOptions, inspect?: InspectFunction): string {
     return this.#convertToString((value) => {
-      return nodeJsUtilInspect(value)
+      return inspectValue(value, options, inspect)
     })
   }
 }
@@ -236,7 +295,7 @@ class Nothing extends Maybe<never> {
     this.#instance = instance
   }
 
-  public static make() {
+  public static make(): Nothing {
     return this.#instance
   }
 
@@ -244,11 +303,11 @@ class Nothing extends Maybe<never> {
     super()
   }
 
-  protected _and() {
+  protected _and(): Maybe<never> {
     return this
   }
 
-  protected _andThen() {
+  protected _andThen(): Maybe<never> {
     return this
   }
 
@@ -256,40 +315,44 @@ class Nothing extends Maybe<never> {
     throw new ExpectationError(message)
   }
 
-  protected _filter() {
+  protected _filter(): Maybe<never> {
     return this
   }
 
-  protected _getSuccessOr<TError extends NonNullable<unknown>>(error: TError) {
+  protected _getSuccessOr<TError extends NonNullable<unknown>>(error: TError): Result<never, TError> {
     return failure<never, TError>(error)
   }
 
-  protected _inspect() {
+  protected _inspect(): Maybe<never> {
     return this
   }
 
-  protected _isNothing() {
+  protected _isNothing(): boolean {
     return true
   }
 
-  protected _isNothingOr() {
+  protected _isNothingOr(): boolean {
     return true
   }
 
-  protected _isSomething() {
+  protected _isSomething(): boolean {
     return false
   }
 
-  protected _isSomethingAnd() {
+  protected _isSomethingAnd(): boolean {
     return false
   }
 
-  protected _map() {
+  protected _map(): Maybe<never> {
     return this
   }
 
-  protected _or(other: Maybe<never>) {
+  protected _or<TOtherValue>(other: Maybe<TOtherValue>): Maybe<TOtherValue> {
     return other
+  }
+
+  protected _toJSON(): NothingJson {
+    return { type: 'nothing' }
   }
 
   protected _unwrap(): never {
@@ -298,95 +361,103 @@ class Nothing extends Maybe<never> {
 }
 
 class Something<TValue> extends Maybe<TValue> {
-  public static make<TValue>(value: TValue) {
+  public static make<TValue>(value: TValue): Something<TValue> {
     return new this(value)
   }
 
-  #value: TValue
+  readonly #value: TValue
 
   private constructor(value: TValue) {
     super()
     this.#value = value
   }
 
-  protected _and<TOtherValue>(other: Maybe<TOtherValue>) {
+  protected _and<TOtherValue>(other: Maybe<TOtherValue>): Maybe<TOtherValue> {
     return other
   }
 
-  protected _andThen<TOtherValue>(f: (value: TValue) => Maybe<TOtherValue>) {
+  protected _andThen<TOtherValue>(f: (value: TValue) => Maybe<TOtherValue>): Maybe<TOtherValue> {
     const value = f(this.#value)
-    assert(isMaybe(value))
+    invariant(isMaybe(value), '`Maybe#andThen()`: `f` must return a `Maybe`')
     return value
   }
 
-  protected _expect() {
+  protected _expect(): TValue {
     return this.#value
   }
 
-  protected _filter(predicate: (value: TValue) => boolean) {
-    const isSatified = predicate(this.#value)
-    assert(typeof isSatified === 'boolean')
-    return isSatified ?
+  protected _filter(predicate: (value: TValue) => boolean): Maybe<TValue> {
+    const isSatisfied = predicate(this.#value)
+    invariant(typeof isSatisfied === 'boolean', '`Maybe#filter()`: `predicate` must return a boolean')
+    return isSatisfied ?
       this :
       Nothing.make()
   }
 
-  protected _getSuccessOr() {
+  protected _getSuccessOr(): Result<TValue, never> {
     return success<TValue, never>(this.#value)
   }
 
-  protected _inspect(f: (value: TValue) => void) {
+  protected _inspect(f: (value: TValue) => void): Maybe<TValue> {
     f(this.#value)
     return this
   }
 
-  protected _isNothing() {
+  protected _isNothing(): boolean {
     return false
   }
 
-  protected _isNothingOr(predicate: (value: TValue) => boolean) {
-    const isSatified = predicate(this.#value)
-    assert(typeof isSatified === 'boolean')
-    return isSatified
+  protected _isNothingOr(predicate: (value: TValue) => boolean): boolean {
+    const isSatisfied = predicate(this.#value)
+    invariant(typeof isSatisfied === 'boolean', '`Maybe#isNothingOr()`: `predicate` must return a boolean')
+    return isSatisfied
   }
 
-  protected _isSomething() {
+  protected _isSomething(): boolean {
     return true
   }
 
-  protected _isSomethingAnd(predicate: (value: TValue) => boolean) {
-    const isSatified = predicate(this.#value)
-    assert(typeof isSatified === 'boolean')
-    return isSatified
+  protected _isSomethingAnd(predicate: (value: TValue) => boolean): boolean {
+    const isSatisfied = predicate(this.#value)
+    invariant(typeof isSatisfied === 'boolean', '`Maybe#isSomethingAnd()`: `predicate` must return a boolean')
+    return isSatisfied
   }
 
-  protected _map<TNewValue>(f: (value: TValue) => TNewValue) {
+  protected _map<TNewValue>(f: (value: TValue) => TNewValue): Maybe<TNewValue> {
     const value = f(this.#value)
     return Something.make(value)
   }
 
-  protected _or() {
+  protected _or(): Maybe<TValue> {
     return this
   }
 
-  protected _unwrap() {
+  protected _toJSON(): SomethingJson<TValue> {
+    return {
+      type: 'something',
+      value: this.#value,
+    }
+  }
+
+  protected _unwrap(): TValue {
     return this.#value
   }
 }
 
 /**
- * Checks if the provided {@link value} is a {@link Maybe}.
+ * Checks if the provided {@link value} is a {@link Maybe}, including one made by another copy of this major version
+ * of **`eaux`** or in another realm.
  *
  * @param value The value to check.
  */
 function isMaybe(value: unknown): value is Maybe<unknown> {
-  return (value instanceof Maybe)
+  return hasBrand(value, maybeBrand)
 }
 
 /**
- * Creates and returns a new `Nothing` {@link Maybe}.
+ * Returns the `Nothing` {@link Maybe}.
  */
-function nothing<TValue = any>(): Maybe<TValue> {
+function nothing<TValue = never>(): Maybe<TValue> {
   return Nothing.make()
 }
 
@@ -395,13 +466,16 @@ function nothing<TValue = any>(): Maybe<TValue> {
  *
  * @param value The value to contain in the new `Something` {@link Maybe}.
  */
-function something<TValue = any>(value: TValue): Maybe<TValue> {
+function something<TValue>(value: TValue): Maybe<TValue> {
   return Something.make(value)
 }
 
 export {
   type Maybe as default,
   isMaybe,
+  type MaybeJson,
   nothing,
+  type NothingJson,
   something,
+  type SomethingJson,
 }

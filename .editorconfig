@@ -21,3 +21,15 @@ indent_style = space
 [tsconfig.json]
 indent_size = 2
 indent_style = space
+
+[.github/workflows/**.yml]
+indent_size = 2
+indent_style = space
+
+[pnpm-workspace.yaml]
+indent_size = 2
+indent_style = space
+
+[test/**.{html,js,mjs}]
+indent_size = 2
+indent_style = space

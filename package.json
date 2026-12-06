@@ -3,27 +3,29 @@
   "author": "Jonathan Barronville <jonathanmarvens@proton.me>",
   "dependencies": {},
   "devDependencies": {
-    "@types/chai": "5.0.1",
+    "@types/chai": "5.2.3",
     "@types/mocha": "10.0.10",
-    "@types/node": "20.17.19",
-    "@types/sinon": "17.0.3",
-    "chai": "5.2.0",
-    "clean-pkg-json": "1.2.0",
-    "cross-env": "7.0.3",
-    "mocha": "11.1.0",
+    "@types/node": "24.19.4",
+    "@types/sinon": "22.0.2",
+    "chai": "6.3.0",
+    "clean-pkg-json": "1.4.2",
+    "cross-env": "10.1.0",
+    "mocha": "12.0.3",
     "npm-run-all": "4.1.5",
-    "pkgroll": "2.10.0",
-    "sinon": "19.0.2",
-    "tsx": "4.19.3",
-    "typescript": "5.7.3"
+    "pkgroll": "2.29.1",
+    "playwright": "1.65.2",
+    "sinon": "22.1.0",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "vite": "8.4.1"
   },
   "engines": {
     "node": ">=20.x"
   },
   "exports": {
     ".": {
-      "import": "./dist/index.mjs",
-      "types": "./dist/index.d.mts"
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
     }
   },
   "files": [
@@ -52,7 +54,7 @@
   "module": "./dist/index.mjs",
   "name": "eaux",
   "optionalDependencies": {},
-  "packageManager": "pnpm@8.15.9",
+  "packageManager": "pnpm@12.26.0",
   "repository": "jonathanmarvens/eaux",
   "scripts": {
     "build": "pkgroll --clean-dist --dist=./dist --minify --src=./src --target=es2023 --target=node20",
@@ -62,11 +64,14 @@
     "dev": "run-p build:dev test:dev",
     "prepack": "run-s build clean-pkg-json",
     "test": "cross-env NODE_ENV=test mocha --diff --extension test.cts,test.mts,test.ts --fail-zero --full-trace --inline-diffs --parallel --recursive --reporter spec --require tsx --timeout 5000 --ui tdd src",
+    "test:browser": "node ./test/browser/run.mjs",
     "test:dev": "run-s test:watch",
+    "test:package": "node ./test/package/run.mjs",
     "test:watch": "cross-env NODE_ENV=test mocha --color --diff --extension test.cts,test.mts,test.ts --fail-zero --full-trace --inline-diffs --parallel --recursive --reporter spec --require tsx --timeout 5000 --ui tdd --watch src",
     "type-check": "tsc --noEmit --project ./tsconfig.json"
   },
+  "sideEffects": false,
   "type": "module",
   "types": "./dist/index.d.mts",
-  "version": "1.0.7"
+  "version": "2.0.0"
 }
