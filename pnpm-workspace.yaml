@@ -1,0 +1,5 @@
+# esbuild (pulled in by pkgroll, tsx, and vite) carries an install script that only selects the platform
+# binary, which esbuild also resolves from an optional dependency. Denying it keeps strict dependency-build
+# checking on for every other dependency while no install script runs.
+allowBuilds:
+  esbuild: false
