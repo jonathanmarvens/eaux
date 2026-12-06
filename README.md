@@ -22,7 +22,15 @@ Both abstractions support a suite of chainable and composable operations that le
 
 ## Installation
 
-To install **`eaux`**, ensure that you have Node.js version 20 or newer, and use your preferred package manager.
+To install **`eaux`**, use your preferred package manager.
+
+**`eaux`** is a single ES module with no runtime dependencies and no Node.js built-in imports, so it runs anywhere modern JavaScript does:
+
+- **Node.js 20 or newer** with `import`.
+- **Node.js `require()`** on versions with `require(esm)`, which are 20.19 or newer and 22.12 or newer. `import` and `require()` load the same module instance.
+- **Browsers**, through any bundler that follows the `exports` map, such as Vite.
+
+Only one copy of **`eaux`** should be installed. `isMaybe()` and `isResult()` use `instanceof`, so values made by one copy are not recognized by another.
 
 ### `npm`
 
@@ -240,6 +248,20 @@ On a `Result` instance, the following methods are available:
   If this is a `Success` `Result`, throws an [`ImproperUnwrapError`][src-error-improper-unwrap-ts-file].
   If this is a `Failure` `Result`, returns the contained error.
 
+### Errors
+
+- **[`ExpectationError`][src-error-expectation-ts-file]**
+
+  Thrown by `expect()` and `expectFailure()` with the provided `message`.
+
+- **[`ImproperUnwrapError`][src-error-improper-unwrap-ts-file]**
+
+  Thrown by `unwrap()` and `unwrapFailure()` when the contained value or error is not there.
+
+- **[`InvalidArgumentError`][src-error-invalid-argument-ts-file]**
+
+  A `TypeError` thrown when a function or method receives an argument it cannot use, or a callback returns the wrong kind of value. For example, `failure(null)`, `something(1).map('f')`, or a `filter()` predicate that does not return a boolean. The message names the function or method and the argument, such as ``"`Maybe#map()`: `f` must be a function"``. It signals a programming mistake, not an expected failure.
+
 ---
 
 ## Usage
@@ -331,3 +353,4 @@ This project is licensed under the Apache License, Version 2.0. See the accompan
 [license-file]: ./LICENSE
 [src-error-expectation-ts-file]: ./src/error/expectation.ts
 [src-error-improper-unwrap-ts-file]: ./src/error/improper-unwrap.ts
+[src-error-invalid-argument-ts-file]: ./src/error/invalid-argument.ts
